@@ -1,0 +1,556 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>英単語 間隔反復（gamified・デイリー XP）</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  @keyframes xpPop { 0%{transform:scale(1)} 50%{transform:scale(1.4)} 100%{transform:scale(1)} }
+  @keyframes levelUp { 0%{opacity:0;transform:translateY(20px)} 100%{opacity:1;transform:translateY(0)} }
+  @keyframes shake { 0%,100%{transform:translateX(0)} 25%{transform:translateX(-8px)} 75%{transform:translateX(8px)} }
+  .xp-pop { animation: xpPop 0.4s ease; }
+  .level-up { animation: levelUp 0.5s ease; }
+  .shake { animation: shake 0.3s ease; }
+</style>
+</head>
+<body class="bg-gray-900 text-white min-h-screen">
+
+<div id="app" class="max-w-2xl mx-auto px-4 py-6">
+
+  <!-- Header -->
+  <div class="flex items-center justify-between mb-6">
+    <h1 class="text-2xl font-bold text-yellow-400">📚 VocabQuest</h1>
+    <div class="flex gap-3">
+      <button id="btnTab-quiz" onclick="switchTab('quiz')" class="px-4 py-2 rounded-lg bg-yellow-500 text-black font-bold text-sm">クイズ</button>
+      <button id="btnTab-words" onclick="switchTab('words')" class="px-4 py-2 rounded-lg bg-gray-700 text-white font-bold text-sm">単語帳</button>
+      <button id="btnTab-add" onclick="switchTab('add')" class="px-4 py-2 rounded-lg bg-gray-700 text-white font-bold text-sm">追加</button>
+    </div>
+  </div>
+
+  <!-- Level & XP Bar -->
+  <div class="bg-gray-800 rounded-xl p-4 mb-6">
+    <div class="flex items-center justify-between mb-2">
+      <div class="flex items-center gap-3">
+        <span id="levelBadge" class="text-3xl">🌱</span>
+        <div>
+          <div id="levelName" class="font-bold text-yellow-400">Lv.1 Sprout</div>
+          <div id="xpDisplay" class="text-sm text-gray-400">0 XP</div>
+        </div>
+      </div>
+      <div class="text-right">
+        <div class="text-sm text-gray-400">今日の XP</div>
+        <div id="dailyXP" class="text-xl font-bold text-green-400">+0</div>
+      </div>
+    </div>
+    <div class="bg-gray-700 rounded-full h-3 overflow-hidden">
+      <div id="xpBar" class="h-full bg-gradient-to-r from-yellow-400 to-orange-400 transition-all duration-500" style="width:0%"></div>
+    </div>
+    <div class="flex justify-between text-xs text-gray-500 mt-1">
+      <span id="xpMin">0</span><span id="xpMax">100</span>
+    </div>
+  </div>
+
+  <!-- Streak -->
+  <div class="bg-gray-800 rounded-xl p-3 mb-6 flex items-center gap-4">
+    <div class="text-center">
+      <div class="text-2xl">🔥</div>
+      <div id="streakCount" class="font-bold text-orange-400">0</div>
+      <div class="text-xs text-gray-400">ストリーク</div>
+    </div>
+    <div class="flex-1 text-center">
+      <div id="quizProgress" class="text-sm text-gray-300">今日: 0 問回答済み</div>
+    </div>
+    <div class="text-center">
+      <div class="text-2xl">🃏</div>
+      <div id="totalWords" class="font-bold text-blue-400">0</div>
+      <div class="text-xs text-gray-400">総単語数</div>
+    </div>
+  </div>
+
+  <!-- Quiz Tab -->
+  <div id="tab-quiz">
+    <div id="quizReady" class="text-center py-8">
+      <div class="text-5xl mb-4">🎯</div>
+      <div id="dueCount" class="text-xl text-gray-300 mb-6">今日の出題: 0 問</div>
+      <button onclick="startQuiz()" class="px-8 py-4 bg-yellow-500 text-black font-bold rounded-xl text-lg hover:bg-yellow-400 transition" aria-label="クイズ開始">
+        クイズ開始
+      </button>
+    </div>
+
+    <div id="quizActive" class="hidden">
+      <div class="bg-gray-800 rounded-xl p-6 mb-4">
+        <div class="flex justify-between text-sm text-gray-400 mb-4">
+          <span id="quizCounter">1 / 10</span>
+          <span id="quizScore">正解: 0</span>
+        </div>
+        <div id="wordDisplay" class="text-4xl font-bold text-center text-white mb-2">word</div>
+        <div id="exampleDisplay" class="text-sm text-gray-400 text-center italic mb-6"></div>
+        <div id="choicesGrid" class="grid grid-cols-2 gap-3" role="group" aria-label="選択肢">
+        </div>
+      </div>
+      <div id="feedbackArea" class="hidden text-center py-4">
+        <div id="feedbackText" class="text-xl font-bold mb-2"></div>
+        <div id="feedbackXP" class="text-yellow-400"></div>
+        <button onclick="nextQuestion()" class="mt-4 px-6 py-3 bg-blue-600 rounded-xl font-bold hover:bg-blue-500 transition" aria-label="次の問題">次へ</button>
+      </div>
+    </div>
+
+    <div id="quizResult" class="hidden text-center py-6">
+      <div class="text-5xl mb-4">🎉</div>
+      <div id="resultText" class="text-2xl font-bold mb-2"></div>
+      <div id="resultXP" class="text-yellow-400 text-xl mb-6"></div>
+      <button onclick="resetQuiz()" class="px-8 py-3 bg-yellow-500 text-black font-bold rounded-xl hover:bg-yellow-400 transition" aria-label="もう一度">もう一度</button>
+    </div>
+  </div>
+
+  <!-- Words Tab -->
+  <div id="tab-words" class="hidden">
+    <div class="mb-4">
+      <input id="searchInput" type="text" placeholder="単語を検索..." class="w-full bg-gray-800 border border-gray-600 rounded-xl px-4 py-3 text-white placeholder-gray-500 focus:outline-none focus:border-yellow-400" oninput="renderWordList()" aria-label="単語検索">
+    </div>
+    <div id="wordList" class="space-y-2 max-h-96 overflow-y-auto pr-1"></div>
+  </div>
+
+  <!-- Add Tab -->
+  <div id="tab-add" class="hidden">
+    <div class="bg-gray-800 rounded-xl p-6">
+      <h2 class="text-lg font-bold text-yellow-400 mb-4">単語を追加</h2>
+      <div class="space-y-4">
+        <div>
+          <label class="text-sm text-gray-400 mb-1 block" for="inputWord">英単語 *</label>
+          <input id="inputWord" type="text" placeholder="例: perseverance" class="w-full bg-gray-700 border border-gray-600 rounded-xl px-4 py-3 text-white placeholder-gray-500 focus:outline-none focus:border-yellow-400" aria-label="英単語">
+        </div>
+        <div>
+          <label class="text-sm text-gray-400 mb-1 block" for="inputMeaning">日本語訳 *</label>
+          <input id="inputMeaning" type="text" placeholder="例: 忍耐・根気" class="w-full bg-gray-700 border border-gray-600 rounded-xl px-4 py-3 text-white placeholder-gray-500 focus:outline-none focus:border-yellow-400" aria-label="日本語訳">
+        </div>
+        <div>
+          <label class="text-sm text-gray-400 mb-1 block" for="inputExample">例文（任意）</label>
+          <input id="inputExample" type="text" placeholder="例: Her perseverance paid off." class="w-full bg-gray-700 border border-gray-600 rounded-xl px-4 py-3 text-white placeholder-gray-500 focus:outline-none focus:border-yellow-400" aria-label="例文">
+        </div>
+        <button onclick="addWord()" class="w-full py-3 bg-yellow-500 text-black font-bold rounded-xl hover:bg-yellow-400 transition" aria-label="単語を追加">追加する</button>
+        <div id="addMessage" class="text-center text-sm"></div>
+      </div>
+      <div class="mt-6 pt-4 border-t border-gray-700">
+        <button onclick="loadPreset()" class="w-full py-3 bg-blue-600 text-white font-bold rounded-xl hover:bg-blue-500 transition" aria-label="プリセット読み込み">TOEIC 頻出単語 100語をロード</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Level Up Overlay -->
+  <div id="levelUpOverlay" class="hidden fixed inset-0 bg-black bg-opacity-70 flex items-center justify-center z-50" role="dialog" aria-modal="true" aria-label="レベルアップ">
+    <div class="bg-gray-800 rounded-2xl p-10 text-center level-up">
+      <div id="lvlIcon" class="text-7xl mb-4"></div>
+      <div class="text-3xl font-bold text-yellow-400 mb-2">Level Up!</div>
+      <div id="lvlNewName" class="text-xl text-white mb-6"></div>
+      <button onclick="closeLevelUp()" class="px-8 py-3 bg-yellow-500 text-black font-bold rounded-xl hover:bg-yellow-400 transition" aria-label="閉じる">やったー！</button>
+    </div>
+  </div>
+
+</div>
+
+<script>
+// ===== State =====
+const LEVELS = [
+  {min:0, max:100, name:'Lv.1 Sprout', icon:'🌱'},
+  {min:100, max:300, name:'Lv.2 Learner', icon:'📖'},
+  {min:300, max:600, name:'Lv.3 Scholar', icon:'🎓'},
+  {min:600, max:1000, name:'Lv.4 Expert', icon:'⚡'},
+  {min:1000, max:Infinity, name:'Lv.5 Master', icon:'👑'},
+];
+
+const PRESET_WORDS = [
+  {w:'ability',m:'能力・技量',e:'She has the ability to lead.'},
+  {w:'achieve',m:'達成する',e:'We must achieve our goals.'},
+  {w:'acquire',m:'習得する・取得する',e:'He acquired new skills.'},
+  {w:'adapt',m:'適応する',e:'Animals adapt to their environment.'},
+  {w:'adequate',m:'十分な・適切な',e:'The funding was adequate.'},
+  {w:'analyze',m:'分析する',e:'We analyzed the data carefully.'},
+  {w:'approach',m:'アプローチ・取り組む',e:'Take a fresh approach.'},
+  {w:'assess',m:'評価する・査定する',e:'Let us assess the situation.'},
+  {w:'assign',m:'割り当てる',e:'Tasks were assigned to each member.'},
+  {w:'assume',m:'仮定する・引き受ける',e:'Do not assume the worst.'},
+  {w:'benefit',m:'利益・恩恵',e:'Exercise has many benefits.'},
+  {w:'capable',m:'能力のある',e:'She is capable of doing it.'},
+  {w:'challenge',m:'課題・挑戦する',e:'This is a great challenge.'},
+  {w:'clarify',m:'明確にする',e:'Please clarify your point.'},
+  {w:'collaborate',m:'協力する',e:'We collaborate on projects.'},
+  {w:'commit',m:'コミットする・約束する',e:'He committed to the plan.'},
+  {w:'communicate',m:'伝達する・通信する',e:'Communicate clearly.'},
+  {w:'compare',m:'比較する',e:'Compare the two options.'},
+  {w:'complex',m:'複雑な・複合体',e:'The issue is complex.'},
+  {w:'concept',m:'概念・コンセプト',e:'It is a new concept.'},
+  {w:'conduct',m:'行う・行動',e:'Conduct a survey.'},
+  {w:'consider',m:'考慮する',e:'Consider all options.'},
+  {w:'consistent',m:'一貫した',e:'Be consistent in your work.'},
+  {w:'contribute',m:'貢献する',e:'Everyone can contribute.'},
+  {w:'create',m:'作成する・創造する',e:'Create a new solution.'},
+  {w:'criteria',m:'基準・判断基準',e:'Set clear criteria.'},
+  {w:'data',m:'データ',e:'The data supports our theory.'},
+  {w:'define',m:'定義する',e:'Define the problem first.'},
+  {w:'demonstrate',m:'実証する・示す',e:'Demonstrate your skills.'},
+  {w:'develop',m:'開発する・発展させる',e:'Develop a new plan.'},
+  {w:'distribute',m:'配布する・分配する',e:'Distribute the report.'},
+  {w:'document',m:'書類・記録する',e:'Document every step.'},
+  {w:'efficient',m:'効率的な',e:'Find an efficient method.'},
+  {w:'eliminate',m:'排除する',e:'Eliminate unnecessary steps.'},
+  {w:'enhance',m:'強化する・向上させる',e:'Enhance user experience.'},
+  {w:'establish',m:'確立する・設立する',e:'Establish clear guidelines.'},
+  {w:'evaluate',m:'評価する',e:'Evaluate the results.'},
+  {w:'expand',m:'拡大する・展開する',e:'Expand the business.'},
+  {w:'facilitate',m:'促進する',e:'Facilitate the meeting.'},
+  {w:'flexible',m:'柔軟な',e:'Be flexible in your approach.'},
+  {w:'focus',m:'焦点を当てる・集中する',e:'Focus on the goal.'},
+  {w:'generate',m:'生み出す・生成する',e:'Generate new ideas.'},
+  {w:'identify',m:'特定する・確認する',e:'Identify key issues.'},
+  {w:'implement',m:'実施する・実装する',e:'Implement the strategy.'},
+  {w:'improve',m:'改善する',e:'Improve the process.'},
+  {w:'indicate',m:'示す・指摘する',e:'Indicate your preference.'},
+  {w:'initiative',m:'主導権・取り組み',e:'Take the initiative.'},
+  {w:'innovate',m:'革新する',e:'Innovate continuously.'},
+  {w:'integrate',m:'統合する',e:'Integrate the systems.'},
+  {w:'interpret',m:'解釈する',e:'Interpret the results.'},
+  {w:'maintain',m:'維持する・保持する',e:'Maintain high standards.'},
+  {w:'manage',m:'管理する・何とかする',e:'Manage your time well.'},
+  {w:'maximize',m:'最大化する',e:'Maximize efficiency.'},
+  {w:'measure',m:'測定する・基準',e:'Measure the outcome.'},
+  {w:'minimize',m:'最小化する',e:'Minimize risk.'},
+  {w:'monitor',m:'監視する・モニタリング',e:'Monitor progress daily.'},
+  {w:'negotiate',m:'交渉する',e:'Negotiate a better deal.'},
+  {w:'objective',m:'目標・客観的な',e:'Set clear objectives.'},
+  {w:'obtain',m:'取得する・獲得する',e:'Obtain the necessary data.'},
+  {w:'optimize',m:'最適化する',e:'Optimize the workflow.'},
+  {w:'outcome',m:'結果・成果',e:'The outcome was positive.'},
+  {w:'participate',m:'参加する',e:'Participate in discussions.'},
+  {w:'perform',m:'実行する・成績を上げる',e:'Perform well under pressure.'},
+  {w:'plan',m:'計画・計画する',e:'Plan ahead.'},
+  {w:'policy',m:'方針・ポリシー',e:'Follow company policy.'},
+  {w:'present',m:'提示する・現在の',e:'Present your findings.'},
+  {w:'prevent',m:'防止する',e:'Prevent errors early.'},
+  {w:'priority',m:'優先度・優先事項',e:'Set your priorities.'},
+  {w:'process',m:'プロセス・処理する',e:'Follow the process.'},
+  {w:'promote',m:'促進する・昇進させる',e:'Promote teamwork.'},
+  {w:'provide',m:'提供する',e:'Provide clear instructions.'},
+  {w:'reduce',m:'減らす・削減する',e:'Reduce unnecessary costs.'},
+  {w:'relevant',m:'関連する・適切な',e:'Include only relevant data.'},
+  {w:'require',m:'必要とする・要求する',e:'This requires attention.'},
+  {w:'resolve',m:'解決する・決意する',e:'Resolve the conflict.'},
+  {w:'resource',m:'リソース・資源',e:'Allocate resources wisely.'},
+  {w:'respond',m:'対応する・応答する',e:'Respond promptly.'},
+  {w:'result',m:'結果・成果',e:'The result was excellent.'},
+  {w:'review',m:'レビュー・見直す',e:'Review the document.'},
+  {w:'risk',m:'リスク・危険',e:'Manage the risk.'},
+  {w:'schedule',m:'スケジュール・予定する',e:'Schedule a meeting.'},
+  {w:'significant',m:'重要な・著しい',e:'A significant change.'},
+  {w:'solution',m:'解決策・ソリューション',e:'Find a creative solution.'},
+  {w:'strategy',m:'戦略・方策',e:'Develop a clear strategy.'},
+  {w:'structure',m:'構造・組織化する',e:'Structure your argument.'},
+  {w:'support',m:'支援・サポートする',e:'Support the team.'},
+  {w:'sustain',m:'持続する・維持する',e:'Sustain the momentum.'},
+  {w:'target',m:'目標・ターゲット',e:'Hit the target.'},
+  {w:'task',m:'タスク・仕事',e:'Complete each task.'},
+  {w:'team',m:'チーム・グループ',e:'Build a strong team.'},
+  {w:'transfer',m:'転送する・移転する',e:'Transfer the files.'},
+  {w:'update',m:'更新する・最新情報',e:'Update the records.'},
+  {w:'utilize',m:'活用する・利用する',e:'Utilize available tools.'},
+  {w:'validate',m:'検証する・有効化する',e:'Validate the input.'},
+  {w:'variety',m:'多様性・種類',e:'A wide variety of options.'},
+  {w:'verify',m:'確認する・検証する',e:'Verify the information.'},
+];
+
+let state = {};
+function loadState() {
+  const saved = localStorage.getItem('vocabquest_v2');
+  if (saved) {
+    state = JSON.parse(saved);
+  } else {
+    state = {
+      xp: 0, dailyXP: 0, lastDate: '', streak: 0,
+      words: [], quizSession: null
+    };
+  }
+  // Date check
+  const today = new Date().toDateString();
+  if (state.lastDate !== today) {
+    state.dailyXP = 0;
+    state.lastDate = today;
+  }
+}
+function saveState() {
+  localStorage.setItem('vocabquest_v2', JSON.stringify(state));
+}
+
+// ===== Level =====
+function getLevelInfo(xp) {
+  for (let i = LEVELS.length - 1; i >= 0; i--) {
+    if (xp >= LEVELS[i].min) return {index: i, ...LEVELS[i]};
+  }
+  return {index:0, ...LEVELS[0]};
+}
+function updateHUD() {
+  const lv = getLevelInfo(state.xp);
+  const nextLv = LEVELS[lv.index + 1];
+  document.getElementById('levelBadge').textContent = lv.icon;
+  document.getElementById('levelName').textContent = lv.name;
+  document.getElementById('xpDisplay').textContent = state.xp + ' XP';
+  document.getElementById('dailyXP').textContent = '+' + state.dailyXP;
+  document.getElementById('streakCount').textContent = state.streak;
+  document.getElementById('totalWords').textContent = state.words.length;
+  if (nextLv) {
+    const range = nextLv.min - lv.min;
+    const prog = state.xp - lv.min;
+    document.getElementById('xpBar').style.width = Math.min(100, (prog / range * 100)) + '%';
+    document.getElementById('xpMin').textContent = lv.min;
+    document.getElementById('xpMax').textContent = nextLv.min;
+  } else {
+    document.getElementById('xpBar').style.width = '100%';
+    document.getElementById('xpMin').textContent = lv.min;
+    document.getElementById('xpMax').textContent = 'MAX';
+  }
+}
+
+// ===== Tab =====
+function switchTab(tab) {
+  ['quiz','words','add'].forEach(t => {
+    document.getElementById('tab-' + t).classList.toggle('hidden', t !== tab);
+    const btn = document.getElementById('btnTab-' + t);
+    btn.classList.toggle('bg-yellow-500', t === tab);
+    btn.classList.toggle('text-black', t === tab);
+    btn.classList.toggle('bg-gray-700', t !== tab);
+    btn.classList.toggle('text-white', t !== tab);
+  });
+  if (tab === 'words') renderWordList();
+  if (tab === 'quiz') renderQuizReady();
+}
+
+// ===== Quiz =====
+let quizQueue = [];
+let quizIdx = 0;
+let quizCorrect = 0;
+let currentWord = null;
+let answered = false;
+let sessionXP = 0;
+
+function getDueWords() {
+  const today = Date.now();
+  return state.words.filter(w => !w.nextReview || w.nextReview <= today);
+}
+
+function renderQuizReady() {
+  const due = getDueWords();
+  document.getElementById('dueCount').textContent = '今日の出題: ' + due.length + ' 問';
+  document.getElementById('quizReady').classList.remove('hidden');
+  document.getElementById('quizActive').classList.add('hidden');
+  document.getElementById('quizResult').classList.add('hidden');
+}
+
+function startQuiz() {
+  const due = getDueWords();
+  if (due.length === 0) {
+    document.getElementById('dueCount').textContent = '今日の出題はありません 🎉';
+    return;
+  }
+  quizQueue = shuffleArr([...due]).slice(0, Math.min(due.length, 20));
+  quizIdx = 0;
+  quizCorrect = 0;
+  sessionXP = 0;
+  document.getElementById('quizReady').classList.add('hidden');
+  document.getElementById('quizActive').classList.remove('hidden');
+  document.getElementById('quizResult').classList.add('hidden');
+  showQuestion();
+}
+
+function showQuestion() {
+  if (quizIdx >= quizQueue.length) { showResult(); return; }
+  answered = false;
+  currentWord = quizQueue[quizIdx];
+  document.getElementById('feedbackArea').classList.add('hidden');
+  document.getElementById('quizCounter').textContent = (quizIdx+1) + ' / ' + quizQueue.length;
+  document.getElementById('quizScore').textContent = '正解: ' + quizCorrect;
+  document.getElementById('wordDisplay').textContent = currentWord.w;
+  document.getElementById('exampleDisplay').textContent = currentWord.e || '';
+
+  // Build 4 choices
+  const allMeanings = state.words.map(w => w.m).filter(m => m !== currentWord.m);
+  shuffleArr(allMeanings);
+  const distractors = allMeanings.slice(0, 3);
+  const choices = shuffleArr([currentWord.m, ...distractors]);
+
+  const grid = document.getElementById('choicesGrid');
+  grid.innerHTML = '';
+  choices.forEach((c, i) => {
+    const btn = document.createElement('button');
+    btn.className = 'bg-gray-700 hover:bg-gray-600 rounded-xl px-4 py-3 text-sm text-left transition focus:outline-none focus:ring-2 focus:ring-yellow-400';
+    btn.setAttribute('tabindex', '0');
+    btn.setAttribute('aria-label', '選択肢: ' + c);
+    btn.textContent = c;
+    btn.onclick = () => selectAnswer(c, btn);
+    grid.appendChild(btn);
+  });
+}
+
+function selectAnswer(choice, btn) {
+  if (answered) return;
+  answered = true;
+  const correct = choice === currentWord.m;
+  const xpGain = correct ? (10 + state.streak * 2) : 0;
+
+  if (correct) {
+    btn.classList.replace('bg-gray-700', 'bg-green-600');
+    quizCorrect++;
+    state.streak++;
+    sessionXP += xpGain;
+    state.xp += xpGain;
+    state.dailyXP += xpGain;
+    // Spaced repetition: extend interval
+    const daysAdd = Math.min(30, Math.pow(2, (currentWord.level || 0)));
+    currentWord.level = (currentWord.level || 0) + 1;
+    currentWord.nextReview = Date.now() + daysAdd * 86400000;
+    document.getElementById('feedbackText').textContent = '正解！ ✅';
+    document.getElementById('feedbackXP').textContent = '+' + xpGain + ' XP';
+    // Check level up
+    checkLevelUp(state.xp - xpGain, state.xp);
+  } else {
+    btn.classList.replace('bg-gray-700', 'bg-red-600');
+    state.streak = 0;
+    // Show correct answer
+    document.querySelectorAll('#choicesGrid button').forEach(b => {
+      if (b.textContent === currentWord.m) b.classList.replace('bg-gray-700', 'bg-green-600');
+    });
+    // Reset to tomorrow
+    currentWord.level = Math.max(0, (currentWord.level || 0) - 1);
+    currentWord.nextReview = Date.now() + 86400000;
+    document.getElementById('wordDisplay').classList.add('shake');
+    setTimeout(() => document.getElementById('wordDisplay').classList.remove('shake'), 400);
+    document.getElementById('feedbackText').textContent = '不正解 ❌ → ' + currentWord.m;
+    document.getElementById('feedbackXP').textContent = '';
+  }
+
+  document.querySelectorAll('#choicesGrid button').forEach(b => b.disabled = true);
+  document.getElementById('feedbackArea').classList.remove('hidden');
+  // Update word in state
+  const idx = state.words.findIndex(w => w.w === currentWord.w);
+  if (idx >= 0) state.words[idx] = currentWord;
+  saveState();
+  updateHUD();
+  document.getElementById('quizProgress').textContent = '今日: ' + (state.words.filter(w=>w.level>0).length) + ' 問回答済み';
+}
+
+function nextQuestion() {
+  quizIdx++;
+  showQuestion();
+}
+
+function showResult() {
+  document.getElementById('quizActive').classList.add('hidden');
+  document.getElementById('quizResult').classList.remove('hidden');
+  document.getElementById('resultText').textContent = quizCorrect + ' / ' + quizQueue.length + ' 正解！';
+  document.getElementById('resultXP').textContent = 'セッション XP: +' + sessionXP;
+}
+
+function resetQuiz() { renderQuizReady(); }
+
+function checkLevelUp(xpBefore, xpAfter) {
+  const lvBefore = getLevelInfo(xpBefore);
+  const lvAfter = getLevelInfo(xpAfter);
+  if (lvAfter.index > lvBefore.index) {
+    document.getElementById('lvlIcon').textContent = lvAfter.icon;
+    document.getElementById('lvlNewName').textContent = lvAfter.name;
+    document.getElementById('levelUpOverlay').classList.remove('hidden');
+  }
+}
+function closeLevelUp() {
+  document.getElementById('levelUpOverlay').classList.add('hidden');
+}
+
+// ===== Word List =====
+function renderWordList() {
+  const q = document.getElementById('searchInput').value.toLowerCase();
+  const list = document.getElementById('wordList');
+  const filtered = state.words.filter(w =>
+    w.w.toLowerCase().includes(q) || w.m.includes(q)
+  );
+  if (filtered.length === 0) {
+    list.innerHTML = '<div class="text-center text-gray-500 py-8">単語がありません</div>';
+    return;
+  }
+  list.innerHTML = filtered.map((w, i) => {
+    const dueStr = !w.nextReview ? '今すぐ' : (w.nextReview <= Date.now() ? '今すぐ' : new Date(w.nextReview).toLocaleDateString('ja'));
+    return `<div class="bg-gray-800 rounded-xl px-4 py-3 flex items-center justify-between gap-2">
+      <div>
+        <span class="font-bold text-white">${escHtml(w.w)}</span>
+        <span class="text-gray-400 mx-2">—</span>
+        <span class="text-yellow-300">${escHtml(w.m)}</span>
+        ${w.e ? '<div class="text-xs text-gray-500 italic mt-1">' + escHtml(w.e) + '</div>' : ''}
+      </div>
+      <div class="flex items-center gap-2 shrink-0">
+        <span class="text-xs text-gray-500">Lv.${w.level||0}</span>
+        <span class="text-xs text-blue-400">${dueStr}</span>
+        <button onclick="deleteWord(${state.words.findIndex(x=>x.w===w.w)})" class="text-red-400 hover:text-red-300 text-xs" aria-label="削除">✕</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function deleteWord(idx) {
+  state.words.splice(idx, 1);
+  saveState();
+  renderWordList();
+  updateHUD();
+}
+
+// ===== Add Word =====
+function addWord() {
+  const word = document.getElementById('inputWord').value.trim();
+  const meaning = document.getElementById('inputMeaning').value.trim();
+  const example = document.getElementById('inputExample').value.trim();
+  const msg = document.getElementById('addMessage');
+  if (!word || !meaning) { msg.textContent = '英単語と日本語訳は必須です'; msg.className = 'text-red-400 text-center text-sm'; return; }
+  if (state.words.find(w => w.w.toLowerCase() === word.toLowerCase())) {
+    msg.textContent = 'その単語は既に登録されています'; msg.className = 'text-yellow-400 text-center text-sm'; return;
+  }
+  state.words.push({w: word, m: meaning, e: example, level: 0, nextReview: 0});
+  saveState();
+  document.getElementById('inputWord').value = '';
+  document.getElementById('inputMeaning').value = '';
+  document.getElementById('inputExample').value = '';
+  msg.textContent = '追加しました！'; msg.className = 'text-green-400 text-center text-sm';
+  updateHUD();
+  setTimeout(() => msg.textContent = '', 2000);
+}
+
+function loadPreset() {
+  let added = 0;
+  PRESET_WORDS.forEach(p => {
+    if (!state.words.find(w => w.w === p.w)) {
+      state.words.push({w: p.w, m: p.m, e: p.e, level: 0, nextReview: 0});
+      added++;
+    }
+  });
+  saveState();
+  updateHUD();
+  const msg = document.getElementById('addMessage');
+  msg.textContent = added + ' 語をロードしました！'; msg.className = 'text-green-400 text-center text-sm';
+  setTimeout(() => msg.textContent = '', 2000);
+}
+
+// ===== Utilities =====
+function shuffleArr(arr) {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+function escHtml(str) {
+  return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+}
+
+// ===== Init =====
+loadState();
+updateHUD();
+renderQuizReady();
+</script>
+</body>
+</html>
